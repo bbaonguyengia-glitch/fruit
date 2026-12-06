@@ -1,0 +1,1467 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mô Phỏng 3D Trái Cây Tương Tác</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Font: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Three.js r128 & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+            background-color: #eef2f6;
+        }
+
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            display: block;
+            position: fixed;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+
+        /* Glassmorphism styles */
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.72);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.55);
+            box-shadow: 0 10px 30px -5px rgba(15, 23, 42, 0.12);
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .dark-theme .glass-panel {
+            background: rgba(15, 23, 42, 0.68);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.45);
+            color: #f8fafc;
+        }
+
+        .dark-theme .text-muted {
+            color: #94a3b8;
+        }
+
+        .dark-theme .btn-item {
+            background: rgba(255, 255, 255, 0.08);
+            color: #e2e8f0;
+            border-color: rgba(255, 255, 255, 0.1);
+        }
+
+        .dark-theme .btn-item:hover {
+            background: rgba(255, 255, 255, 0.16);
+        }
+
+        .btn-item {
+            background: rgba(255, 255, 255, 0.65);
+            border: 1px solid rgba(15, 23, 42, 0.08);
+            transition: all 0.2s ease;
+        }
+
+        .btn-item:hover {
+            background: rgba(255, 255, 255, 0.95);
+            transform: translateY(-1px);
+        }
+
+        .btn-item.active {
+            background: linear-gradient(135deg, #10b981, #059669);
+            color: #ffffff !important;
+            border-color: transparent;
+            box-shadow: 0 4px 12px rgba(16, 185, 129, 0.35);
+        }
+
+        .btn-physics.active {
+            background: linear-gradient(135deg, #f59e0b, #d97706);
+            color: #ffffff !important;
+            border-color: transparent;
+            box-shadow: 0 4px 12px rgba(245, 158, 11, 0.35);
+        }
+
+        /* Custom scrollbar for panel on small screens */
+        .custom-scroll::-webkit-scrollbar {
+            width: 5px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.4);
+            border-radius: 10px;
+        }
+
+        /* Panel collapse transition */
+        #panel-content {
+            max-height: 75vh;
+            overflow-y: auto;
+            transition: max-height 0.35s ease, opacity 0.25s ease, padding 0.3s ease;
+        }
+        #panel-content.collapsed {
+            max-height: 0;
+            opacity: 0;
+            padding-top: 0;
+            padding-bottom: 0;
+            overflow: hidden;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased">
+
+    <!-- 3D Canvas Container -->
+    <div id="canvas-container"></div>
+
+    <!-- Main UI Overlay -->
+    <div id="ui-root" class="fixed inset-0 pointer-events-none z-10 p-3 sm:p-5 flex flex-col justify-between">
+        
+        <!-- Top Row: Control Panel (Left) & Quick Status (Right) -->
+        <div class="flex items-start justify-between gap-3">
+            
+            <!-- Collapsible Glassmorphism Control Panel -->
+            <div class="glass-panel rounded-2xl w-full max-w-[320px] pointer-events-auto overflow-hidden">
+                <!-- Panel Header -->
+                <div class="px-4 py-3.5 flex items-center justify-between border-b border-slate-500/10 cursor-pointer" id="toggle-panel-btn">
+                    <div class="flex items-center gap-2.5">
+                        <span class="text-xl">🍎</span>
+                        <div>
+                            <h1 class="font-bold text-sm sm:text-base leading-tight tracking-tight">Mô Phỏng 3D Trái Cây</h1>
+                            <p class="text-[11px] text-slate-500 text-muted">Studio Tương Tác • Three.js</p>
+                        </div>
+                    </div>
+                    <button class="p-1.5 rounded-xl hover:bg-slate-500/10 transition-colors" aria-label="Thu gọn bảng điều khiển">
+                        <svg id="chevron-icon" class="w-5 h-5 transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                        </svg>
+                    </button>
+                </div>
+
+                <!-- Panel Body -->
+                <div id="panel-content" class="px-4 py-3.5 space-y-4 custom-scroll">
+                    
+                    <!-- Section 1: Fruit Selection -->
+                    <div>
+                        <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-muted mb-2">Chọn đối tượng hiển thị</div>
+                        <button data-fruit="all" class="fruit-btn btn-item active w-full py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 mb-2">
+                            <span>🍽️</span> Tất cả (Đĩa trái cây)
+                        </button>
+                        <div class="grid grid-cols-2 gap-1.5">
+                            <button data-fruit="apple" class="fruit-btn btn-item py-2 px-2.5 rounded-xl text-xs font-medium flex items-center gap-1.5">
+                                <span>🍎</span> Táo đỏ
+                            </button>
+                            <button data-fruit="orange" class="fruit-btn btn-item py-2 px-2.5 rounded-xl text-xs font-medium flex items-center gap-1.5">
+                                <span>🍊</span> Cam sành
+                            </button>
+                            <button data-fruit="watermelon" class="fruit-btn btn-item py-2 px-2.5 rounded-xl text-xs font-medium flex items-center gap-1.5">
+                                <span>🍉</span> Dưa hấu
+                            </button>
+                            <button data-fruit="banana" class="fruit-btn btn-item py-2 px-2.5 rounded-xl text-xs font-medium flex items-center gap-1.5">
+                                <span>🍌</span> Chuối chín
+                            </button>
+                            <button data-fruit="strawberry" class="fruit-btn btn-item py-2 px-2.5 rounded-xl text-xs font-medium flex items-center gap-1.5">
+                                <span>🍓</span> Dâu tây
+                            </button>
+                            <button data-fruit="grapes" class="fruit-btn btn-item py-2 px-2.5 rounded-xl text-xs font-medium flex items-center gap-1.5">
+                                <span>🍇</span> Chùm nho
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Section 2: Physics Mode -->
+                    <div class="pt-2 border-t border-slate-500/10">
+                        <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-muted mb-2">Mô phỏng Vật lý</div>
+                        <button id="btn-physics-toggle" class="btn-item btn-physics w-full py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-2">
+                            <span>⚡</span> Thả rơi vật lý (Trọng lực)
+                        </button>
+                        <div id="physics-actions" class="grid grid-cols-2 gap-1.5 mt-2 hidden">
+                            <button id="btn-drop-more" class="btn-item py-2 px-2 rounded-xl text-xs font-medium flex items-center justify-center gap-1">
+                                <span>➕</span> Thả thêm
+                            </button>
+                            <button id="btn-reset-arrange" class="btn-item py-2 px-2 rounded-xl text-xs font-medium flex items-center justify-center gap-1">
+                                <span>🔄</span> Sắp xếp lại
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Section 3: Lighting Presets -->
+                    <div class="pt-2 border-t border-slate-500/10">
+                        <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-muted mb-2">Ánh sáng Studio</div>
+                        <div class="grid grid-cols-3 gap-1.5">
+                            <button data-light="studio" class="light-btn btn-item active py-1.5 px-1 rounded-xl text-[11px] font-medium text-center">
+                                ☀️ Studio
+                            </button>
+                            <button data-light="sunset" class="light-btn btn-item py-1.5 px-1 rounded-xl text-[11px] font-medium text-center">
+                                🌅 Hoàng hôn
+                            </button>
+                            <button data-light="night" class="light-btn btn-item py-1.5 px-1 rounded-xl text-[11px] font-medium text-center">
+                                🌙 Đêm dịu
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Section 4: View Options -->
+                    <div class="pt-2 border-t border-slate-500/10">
+                        <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-muted mb-2">Tùy chỉnh hiển thị</div>
+                        <div class="grid grid-cols-2 gap-1.5">
+                            <button id="btn-autorotate" class="btn-item active py-2 px-2 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5">
+                                <span>🔄</span> Tự xoay
+                            </button>
+                            <button id="btn-wireframe" class="btn-item py-2 px-2 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5">
+                                <span>🕸️</span> Khung lưới
+                            </button>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+
+            <!-- Toast Notification (replaces alert) -->
+            <div id="toast-msg" class="glass-panel rounded-xl px-4 py-2.5 text-xs font-medium pointer-events-none opacity-0 transition-opacity duration-300 hidden sm:block">
+                Đã cập nhật chế độ xem
+            </div>
+        </div>
+
+        <!-- Bottom Row: Info Card & Controls Hint -->
+        <div class="flex flex-col sm:flex-row items-start sm:items-end justify-between gap-3">
+            
+            <!-- Fruit Info Card -->
+            <div id="info-card" class="glass-panel rounded-2xl p-4 max-w-sm pointer-events-auto">
+                <div class="flex items-center gap-2.5 mb-1.5">
+                    <span id="info-emoji" class="text-2xl">🍽️</span>
+                    <div>
+                        <h2 id="info-title" class="font-bold text-sm sm:text-base leading-tight">Đĩa Trái Cây Tổng Hợp</h2>
+                        <span id="info-subtitle" class="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">6 loại trái cây 3D chi tiết</span>
+                    </div>
+                </div>
+                <p id="info-desc" class="text-xs leading-relaxed text-slate-600 text-muted">
+                    Tất cả trái cây đều được dựng hình 3D trực tiếp bằng thuật toán hình học và vân bề mặt (procedural textures). Hãy chọn từng loại để xem cận cảnh hoặc bật chế độ thả rơi vật lý!
+                </p>
+            </div>
+
+            <!-- Interaction Hint -->
+            <div class="glass-panel rounded-xl px-3.5 py-2 text-[11px] text-slate-600 text-muted pointer-events-auto hidden md:flex items-center gap-3">
+                <span>🖱️ Kéo để xoay</span>
+                <span>•</span>
+                <span>🔍 Cuộn để phóng to/thu nhỏ</span>
+                <span>•</span>
+                <span>✋ Chuột phải để di chuyển</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * 1. THÔNG TIN TRÁI CÂY (Dữ liệu hiển thị cho thẻ thông tin)
+         * ============================================================================
+         */
+        const FRUIT_INFO = {
+            all: {
+                emoji: '🍽️',
+                title: 'Đĩa Trái Cây Tổng Hợp',
+                subtitle: '6 loại trái cây 3D chi tiết',
+                desc: 'Tất cả trái cây được tạo hình bằng LatheGeometry, SphereGeometry, TubeGeometry và vân bề mặt vẽ bằng Canvas 2D. Chọn từng loại để xem cận cảnh hoặc bật chế độ thả rơi vật lý!'
+            },
+            apple: {
+                emoji: '🍎',
+                title: 'Táo Đỏ (Malus domestica)',
+                subtitle: 'LatheGeometry • Cuống cong • Lá xanh',
+                desc: 'Tạo hình chuẩn với phần lõm đặc trưng ở đầu và đáy quả. Vỏ táo sử dụng vân sọc đỏ chuyển sắc mịn màng, kết hợp cuống gỗ cong tự nhiên và chiếc lá xanh có gân.'
+            },
+            orange: {
+                emoji: '🍊',
+                title: 'Cam Sành (Citrus sinensis)',
+                subtitle: 'BumpMap sần sùi • Đài hoa xanh',
+                desc: 'Hình cầu hơi dẹt ở hai cực, bề mặt vỏ cam được tái hiện chân thực nhờ bản đồ độ nhám (procedural bump texture) mô phỏng các lỗ tinh dầu li ti cùng đài xanh 5 cánh.'
+            },
+            watermelon: {
+                emoji: '🍉',
+                title: 'Dưa Hấu (Citrullus lanatus)',
+                subtitle: 'Dáng bầu dục • Vân sọc Canvas',
+                desc: 'Quả hình bầu dục lớn với lớp vỏ bóng nhẹ. Các đường vân sọc xanh đậm - nhạt uốn lượn tự nhiên được vẽ trực tiếp bằng thuật toán trên CanvasTexture.'
+            },
+            banana: {
+                emoji: '🍌',
+                title: 'Chuối Chín (Musa)',
+                subtitle: 'Hình học uốn cong • Đầu cuống nâu',
+                desc: 'Dựng hình theo đường cong Bézier 3D với tiết diện đa giác bo tròn tự nhiên, thuôn nhỏ dần về hai đầu cuống màu nâu sẫm và lớp vỏ vàng tươi có đốm nhẹ.'
+            },
+            strawberry: {
+                emoji: '🍓',
+                title: 'Dâu Tây (Fragaria)',
+                subtitle: 'Hạt vàng li ti • Đài lá sao xanh',
+                desc: 'Dáng thuôn nhọn đặc trưng tạo từ LatheGeometry. Bề mặt đỏ mọng điểm xuyết hàng trăm hạt nhỏ li ti kèm hiệu ứng lõm (bump map) và chùm đài lá xanh tươi trên đỉnh.'
+            },
+            grapes: {
+                emoji: '🍇',
+                title: 'Chùm Nho Tím (Vitis vinifera)',
+                subtitle: 'Cụm cầu bóng • Cuống nhánh gỗ',
+                desc: 'Gồm hơn 30 quả nho tím mọng xếp tầng theo hình chóp tự nhiên, độ phản xạ ánh sáng mềm mại như lớp phấn tự nhiên, gắn trên khung cuống gỗ phân nhánh.'
+            }
+        };
+
+        /**
+         * ============================================================================
+         * 2. BIẾN TOÀN CỤC THREE.JS & TRẠNG THÁI ỨNG DỤNG
+         * ============================================================================
+         */
+        let scene, camera, renderer, controls;
+        let ambientLight, dirLight, fillLight, rimLight;
+        let tableMesh, plateGroup;
+        
+        // Quản lý đối tượng trái cây
+        let activeFruits = []; // Mảng các đối tượng { mesh, type, radius, velocity, angularVelocity, baseOffsetY }
+        let currentMode = 'all'; // 'all', 'apple', 'orange', 'watermelon', 'banana', 'strawberry', 'grapes'
+        let isPhysicsMode = false;
+        let isWireframe = false;
+        let isAutoRotate = true;
+        let currentLightPreset = 'studio';
+
+        // Mục tiêu camera mượt mà
+        let targetCamPos = new THREE.Vector3(0, 6.5, 11.5);
+        let targetLookAt = new THREE.Vector3(0, 1.0, 0);
+        let isCameraTransitioning = false;
+
+        // Bộ nhớ đệm Texture để tối ưu hiệu năng
+        const textureCache = {};
+
+        /**
+         * ============================================================================
+         * 3. HÀM TẠO PROCEDURAL CANVAS TEXTURES (KHÔNG DÙNG ẢNH NGOÀI)
+         * ============================================================================
+         */
+        function getAppleTexture() {
+            if (textureCache.apple) return textureCache.apple;
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+
+            // Nền chuyển sắc đỏ táo
+            const grad = ctx.createLinearGradient(0, 0, 0, 512);
+            grad.addColorStop(0, '#991b1b');
+            grad.addColorStop(0.25, '#dc2626');
+            grad.addColorStop(0.7, '#b91c1c');
+            grad.addColorStop(1, '#7f1d1d');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 512, 512);
+
+            // Vân sọc dọc tự nhiên của táo
+            for (let i = 0; i < 120; i++) {
+                const x = Math.random() * 512;
+                ctx.fillStyle = Math.random() > 0.5 ? 'rgba(254, 202, 202, 0.12)' : 'rgba(69, 10, 10, 0.15)';
+                ctx.fillRect(x, 0, Math.random() * 6 + 1, 512);
+            }
+
+            // Đốm nhỏ li ti (lenticels)
+            for (let i = 0; i < 400; i++) {
+                ctx.fillStyle = 'rgba(254, 240, 138, 0.28)';
+                ctx.beginPath();
+                ctx.arc(Math.random() * 512, Math.random() * 512, Math.random() * 1.4 + 0.4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            const tex = new THREE.CanvasTexture(canvas);
+            textureCache.apple = tex;
+            return tex;
+        }
+
+        function getOrangeTextures() {
+            if (textureCache.orange) return textureCache.orange;
+            const colorCanvas = document.createElement('canvas');
+            colorCanvas.width = 512;
+            colorCanvas.height = 512;
+            const cCtx = colorCanvas.getContext('2d');
+
+            const bumpCanvas = document.createElement('canvas');
+            bumpCanvas.width = 512;
+            bumpCanvas.height = 512;
+            const bCtx = bumpCanvas.getContext('2d');
+
+            // Màu vỏ cam tươi
+            const grad = cCtx.createLinearGradient(0, 0, 0, 512);
+            grad.addColorStop(0, '#ea580c');
+            grad.addColorStop(0.5, '#f97316');
+            grad.addColorStop(1, '#ea580c');
+            cCtx.fillStyle = grad;
+            cCtx.fillRect(0, 0, 512, 512);
+
+            // Nền bump map xám trung tính
+            bCtx.fillStyle = '#808080';
+            bCtx.fillRect(0, 0, 512, 512);
+
+            // Vẽ các lỗ sần sùi đặc trưng của vỏ cam
+            for (let i = 0; i < 3500; i++) {
+                const x = Math.random() * 512;
+                const y = Math.random() * 512;
+                const r = Math.random() * 2.2 + 0.8;
+
+                cCtx.fillStyle = Math.random() > 0.5 ? 'rgba(255, 237, 213, 0.14)' : 'rgba(194, 65, 12, 0.16)';
+                cCtx.beginPath();
+                cCtx.arc(x, y, r, 0, Math.PI * 2);
+                cCtx.fill();
+
+                bCtx.fillStyle = Math.random() > 0.35 ? '#353535' : '#c0c0c0';
+                bCtx.beginPath();
+                bCtx.arc(x, y, r, 0, Math.PI * 2);
+                bCtx.fill();
+            }
+
+            const result = {
+                map: new THREE.CanvasTexture(colorCanvas),
+                bumpMap: new THREE.CanvasTexture(bumpCanvas)
+            };
+            textureCache.orange = result;
+            return result;
+        }
+
+        function getWatermelonTexture() {
+            if (textureCache.watermelon) return textureCache.watermelon;
+            const canvas = document.createElement('canvas');
+            canvas.width = 1024;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+
+            // Nền xanh lá nhạt
+            ctx.fillStyle = '#4d7c0f';
+            ctx.fillRect(0, 0, 1024, 512);
+
+            // Vẽ 14 dải sọc xanh đậm uốn lượn răng cưa
+            const stripes = 14;
+            const step = 1024 / stripes;
+            for (let i = 0; i < stripes; i++) {
+                const baseX = i * step + step * 0.5;
+                ctx.fillStyle = '#14532d';
+                ctx.beginPath();
+                ctx.moveTo(baseX - 18, 0);
+                for (let y = 0; y <= 512; y += 16) {
+                    const wobble = Math.sin(y * 0.08 + i) * 6 + (Math.random() - 0.5) * 8;
+                    ctx.lineTo(baseX - 18 + wobble, y);
+                }
+                for (let y = 512; y >= 0; y -= 16) {
+                    const wobble = Math.cos(y * 0.08 + i) * 6 + (Math.random() - 0.5) * 8;
+                    ctx.lineTo(baseX + 18 + wobble, y);
+                }
+                ctx.closePath();
+                ctx.fill();
+
+                // Đường viền sáng nhẹ dọc sọc
+                ctx.strokeStyle = 'rgba(163, 230, 53, 0.25)';
+                ctx.lineWidth = 3;
+                ctx.stroke();
+            }
+
+            const tex = new THREE.CanvasTexture(canvas);
+            textureCache.watermelon = tex;
+            return tex;
+        }
+
+        function getBananaTexture() {
+            if (textureCache.banana) return textureCache.banana;
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+
+            // Vàng chín chuyển sắc nhẹ ở 2 đầu
+            const grad = ctx.createLinearGradient(0, 0, 512, 0);
+            grad.addColorStop(0.0, '#451a03');
+            grad.addColorStop(0.08, '#a16207');
+            grad.addColorStop(0.2, '#facc15');
+            grad.addColorStop(0.5, '#fde047');
+            grad.addColorStop(0.82, '#facc15');
+            grad.addColorStop(0.93, '#854d0e');
+            grad.addColorStop(1.0, '#451a03');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 512, 512);
+
+            // Đốm chín tự nhiên
+            for (let i = 0; i < 140; i++) {
+                ctx.fillStyle = 'rgba(113, 63, 18, 0.18)';
+                ctx.beginPath();
+                ctx.arc(80 + Math.random() * 350, Math.random() * 512, Math.random() * 2.5 + 0.5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            const tex = new THREE.CanvasTexture(canvas);
+            textureCache.banana = tex;
+            return tex;
+        }
+
+        function getStrawberryTextures() {
+            if (textureCache.strawberry) return textureCache.strawberry;
+            const colorCanvas = document.createElement('canvas');
+            colorCanvas.width = 512;
+            colorCanvas.height = 512;
+            const cCtx = colorCanvas.getContext('2d');
+
+            const bumpCanvas = document.createElement('canvas');
+            bumpCanvas.width = 512;
+            bumpCanvas.height = 512;
+            const bCtx = bumpCanvas.getContext('2d');
+
+            // Màu đỏ dâu tây
+            const grad = cCtx.createLinearGradient(0, 0, 0, 512);
+            grad.addColorStop(0, '#fca5a5');
+            grad.addColorStop(0.15, '#ef4444');
+            grad.addColorStop(0.7, '#dc2626');
+            grad.addColorStop(1, '#991b1b');
+            cCtx.fillStyle = grad;
+            cCtx.fillRect(0, 0, 512, 512);
+
+            bCtx.fillStyle = '#909090';
+            bCtx.fillRect(0, 0, 512, 512);
+
+            // Vẽ các hạt dâu tây xếp xen kẽ đều đặn
+            const rows = 18;
+            const cols = 22;
+            for (let r = 2; r < rows - 1; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const offset = (r % 2 === 0) ? 0 : (512 / cols) * 0.5;
+                    const x = (c * (512 / cols) + offset) % 512;
+                    const y = r * (512 / rows);
+
+                    // Hố lõm trên bump map
+                    bCtx.fillStyle = '#252525';
+                    bCtx.beginPath();
+                    bCtx.ellipse(x, y, 4.5, 6, 0, 0, Math.PI * 2);
+                    bCtx.fill();
+
+                    // Hạt vàng nhô nhẹ ở giữa
+                    bCtx.fillStyle = '#e5e5e5';
+                    bCtx.beginPath();
+                    bCtx.ellipse(x, y, 2, 3, 0, 0, Math.PI * 2);
+                    bCtx.fill();
+
+                    // Hạt vàng trên color map
+                    cCtx.fillStyle = '#fef08a';
+                    cCtx.beginPath();
+                    cCtx.ellipse(x, y, 2.2, 3.2, 0, 0, Math.PI * 2);
+                    cCtx.fill();
+                }
+            }
+
+            const result = {
+                map: new THREE.CanvasTexture(colorCanvas),
+                bumpMap: new THREE.CanvasTexture(bumpCanvas)
+            };
+            textureCache.strawberry = result;
+            return result;
+        }
+
+        /**
+         * ============================================================================
+         * 4. CÁC HÀM DỰNG HÌNH 3D CHO TỪNG LOẠI TRÁI CÂY
+         * ============================================================================
+         */
+
+        // 4.1. Táo đỏ (LatheGeometry + cuống TubeGeometry + lá)
+        function createApple() {
+            const group = new THREE.Group();
+
+            // Biên dạng quả táo có lõm đầu và lõm đáy
+            const points = [];
+            for (let i = 0; i <= 24; i++) {
+                const t = i / 24;
+                const angle = t * Math.PI;
+                // Công thức tạo dáng táo chuẩn
+                let r = Math.sin(angle) * (1.0 + 0.12 * Math.sin(angle * 2));
+                let y = -Math.cos(angle) * 0.95;
+                if (t < 0.15) y += (0.15 - t) * 1.4; // Lõm đáy
+                if (t > 0.85) y -= (t - 0.85) * 1.8; // Lõm đầu
+                points.push(new THREE.Vector2(Math.max(0.001, r * 1.05), y));
+            }
+
+            const geo = new THREE.LatheGeometry(points, 40);
+            const mat = new THREE.MeshStandardMaterial({
+                map: getAppleTexture(),
+                roughness: 0.28,
+                metalness: 0.05
+            });
+            const body = new THREE.Mesh(geo, mat);
+            body.castShadow = true;
+            body.receiveShadow = true;
+            group.add(body);
+
+            // Cuống cong
+            const stemCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0, 0.72, 0),
+                new THREE.Vector3(0.04, 1.05, 0.02),
+                new THREE.Vector3(0.18, 1.32, 0.08)
+            ]);
+            const stemGeo = new THREE.TubeGeometry(stemCurve, 12, 0.055, 8, false);
+            const stemMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 });
+            const stem = new THREE.Mesh(stemGeo, stemMat);
+            stem.castShadow = true;
+            group.add(stem);
+
+            // Lá xanh
+            const leafShape = new THREE.Shape();
+            leafShape.moveTo(0, 0);
+            leafShape.quadraticCurveTo(0.28, 0.25, 0.65, 0.05);
+            leafShape.quadraticCurveTo(0.28, -0.22, 0, 0);
+            const leafGeo = new THREE.ShapeGeometry(leafShape, 12);
+            const leafMat = new THREE.MeshStandardMaterial({
+                color: 0x22c55e,
+                roughness: 0.45,
+                side: THREE.DoubleSide
+            });
+            const leaf = new THREE.Mesh(leafGeo, leafMat);
+            leaf.position.set(0.06, 1.08, 0.03);
+            leaf.rotation.set(0.3, -0.4, 0.45);
+            leaf.castShadow = true;
+            group.add(leaf);
+
+            group.userData = { type: 'apple', radius: 1.05, baseOffsetY: 0.92 };
+            return group;
+        }
+
+        // 4.2. Cam sành (SphereGeometry + BumpMap + Đài xanh)
+        function createOrange() {
+            const group = new THREE.Group();
+            const tex = getOrangeTextures();
+
+            const geo = new THREE.SphereGeometry(1.0, 40, 32);
+            geo.scale(1.03, 0.95, 1.03); // Hơi dẹt tự nhiên
+            const mat = new THREE.MeshStandardMaterial({
+                map: tex.map,
+                bumpMap: tex.bumpMap,
+                bumpScale: 0.035,
+                roughness: 0.48,
+                metalness: 0.02
+            });
+            const body = new THREE.Mesh(geo, mat);
+            body.castShadow = true;
+            body.receiveShadow = true;
+            group.add(body);
+
+            // Đài xanh 5 cánh
+            const calyxGroup = new THREE.Group();
+            const calyxMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.7 });
+            for (let i = 0; i < 5; i++) {
+                const petal = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.22, 4), calyxMat);
+                const angle = (i / 5) * Math.PI * 2;
+                petal.position.set(Math.cos(angle) * 0.1, 0, Math.sin(angle) * 0.1);
+                petal.rotation.z = -Math.PI / 2.2;
+                petal.rotation.y = -angle;
+                calyxGroup.add(petal);
+            }
+            const nub = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.12, 8), calyxMat);
+            nub.position.y = 0.05;
+            calyxGroup.add(nub);
+            calyxGroup.position.y = 0.94;
+            group.add(calyxGroup);
+
+            group.userData = { type: 'orange', radius: 1.0, baseOffsetY: 0.95 };
+            return group;
+        }
+
+        // 4.3. Dưa hấu (Oval SphereGeometry + Vân sọc xanh)
+        function createWatermelon() {
+            const group = new THREE.Group();
+
+            const geo = new THREE.SphereGeometry(1.45, 48, 36);
+            geo.scale(1.28, 0.96, 0.96); // Dáng bầu dục nằm ngang
+            const mat = new THREE.MeshStandardMaterial({
+                map: getWatermelonTexture(),
+                roughness: 0.3,
+                metalness: 0.05
+            });
+            const body = new THREE.Mesh(geo, mat);
+            body.castShadow = true;
+            body.receiveShadow = true;
+            group.add(body);
+
+            // Cuống xanh xoăn nhẹ ở đầu quả
+            const stemCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(1.82, 0.02, 0),
+                new THREE.Vector3(2.02, 0.12, 0.04),
+                new THREE.Vector3(2.12, 0.28, -0.05)
+            ]);
+            const stem = new THREE.Mesh(
+                new THREE.TubeGeometry(stemCurve, 10, 0.05, 8, false),
+                new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.85 })
+            );
+            stem.castShadow = true;
+            group.add(stem);
+
+            group.userData = { type: 'watermelon', radius: 1.55, baseOffsetY: 1.38 };
+            return group;
+        }
+
+        // 4.4. Chuối chín (Dựng hình uốn cong theo đường Bézier, thuôn 2 đầu)
+        function createBanana() {
+            const group = new THREE.Group();
+
+            const curve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(-1.35, 0.55, 0),
+                new THREE.Vector3(-0.7, 0.02, 0),
+                new THREE.Vector3(0.1, -0.15, 0),
+                new THREE.Vector3(0.85, 0.12, 0),
+                new THREE.Vector3(1.4, 0.68, 0)
+            ]);
+
+            const tubularSegments = 36;
+            const radialSegments = 10;
+            const frames = curve.computeFrenetFrames(tubularSegments, false);
+            const positions = [];
+            const uvs = [];
+            const indices = [];
+
+            for (let i = 0; i <= tubularSegments; i++) {
+                const u = i / tubularSegments;
+                const p = curve.getPointAt(u);
+                const N = frames.normals[i];
+                const B = frames.binormals[i];
+
+                // Bán kính thuôn nhỏ ở 2 đầu, phình ở giữa
+                let radius = Math.sin(u * Math.PI) * 0.34;
+                if (u < 0.08) radius = 0.06 + u * 1.2;
+                if (u > 0.92) radius = 0.05 + (1 - u) * 1.1;
+
+                for (let j = 0; j <= radialSegments; j++) {
+                    const v = j / radialSegments;
+                    const theta = v * Math.PI * 2;
+                    // Tạo cạnh hơi góc cạnh tự nhiên của quả chuối
+                    const facet = 1 + 0.06 * Math.cos(theta * 5);
+                    const sin = Math.sin(theta) * radius * facet;
+                    const cos = Math.cos(theta) * radius * facet;
+
+                    const vx = p.x + (cos * N.x + sin * B.x);
+                    const vy = p.y + (cos * N.y + sin * B.y);
+                    const vz = p.z + (cos * N.z + sin * B.z);
+
+                    positions.push(vx, vy, vz);
+                    uvs.push(u, v);
+                }
+            }
+
+            for (let i = 0; i < tubularSegments; i++) {
+                for (let j = 0; j < radialSegments; j++) {
+                    const a = i * (radialSegments + 1) + j;
+                    const b = (i + 1) * (radialSegments + 1) + j;
+                    const c = (i + 1) * (radialSegments + 1) + (j + 1);
+                    const d = i * (radialSegments + 1) + (j + 1);
+                    indices.push(a, b, d);
+                    indices.push(b, c, d);
+                }
+            }
+
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+            geo.setIndex(indices);
+            geo.computeVertexNormals();
+
+            const mat = new THREE.MeshStandardMaterial({
+                map: getBananaTexture(),
+                roughness: 0.42,
+                metalness: 0.02
+            });
+            const bananaMesh = new THREE.Mesh(geo, mat);
+            bananaMesh.castShadow = true;
+            bananaMesh.receiveShadow = true;
+            group.add(bananaMesh);
+
+            // Đặt hơi nghiêng cho đẹp
+            group.rotation.x = 0.25;
+            group.userData = { type: 'banana', radius: 0.95, baseOffsetY: 0.48 };
+            return group;
+        }
+
+        // 4.5. Dâu tây (LatheGeometry + Hạt li ti + Đài lá xanh)
+        function createStrawberry() {
+            const group = new THREE.Group();
+            const tex = getStrawberryTextures();
+
+            // Biên dạng quả dâu tây thuôn nhọn xuống dưới
+            const points = [];
+            for (let i = 0; i <= 20; i++) {
+                const t = i / 20; // 0 = đáy nhọn, 1 = đỉnh tròn
+                const y = (t - 0.5) * 1.55;
+                let r = Math.sin(Math.pow(t, 0.72) * Math.PI) * 0.72;
+                if (t === 0) r = 0.001;
+                if (t === 1) r = 0.001;
+                points.push(new THREE.Vector2(Math.max(0.001, r), y));
+            }
+
+            const geo = new THREE.LatheGeometry(points, 36);
+            const mat = new THREE.MeshStandardMaterial({
+                map: tex.map,
+                bumpMap: tex.bumpMap,
+                bumpScale: 0.03,
+                roughness: 0.32,
+                metalness: 0.04
+            });
+            const body = new THREE.Mesh(geo, mat);
+            body.castShadow = true;
+            body.receiveShadow = true;
+            group.add(body);
+
+            // Đài lá xanh 8 cánh tỏa tròn trên đỉnh
+            const leafMat = new THREE.MeshStandardMaterial({
+                color: 0x16a34a,
+                roughness: 0.55,
+                side: THREE.DoubleSide
+            });
+            const crown = new THREE.Group();
+            for (let i = 0; i < 8; i++) {
+                const angle = (i / 8) * Math.PI * 2;
+                const leafGeo = new THREE.ConeGeometry(0.14, 0.55, 4);
+                leafGeo.scale(1, 1, 0.25);
+                const leaf = new THREE.Mesh(leafGeo, leafMat);
+                leaf.position.set(Math.cos(angle) * 0.26, 0.02, Math.sin(angle) * 0.26);
+                leaf.rotation.z = -Math.PI / 2.4;
+                leaf.rotation.y = -angle;
+                leaf.castShadow = true;
+                crown.add(leaf);
+            }
+            // Cuống nhỏ
+            const stem = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.04, 0.05, 0.35, 8),
+                new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 })
+            );
+            stem.position.y = 0.18;
+            crown.add(stem);
+            crown.position.y = 0.74;
+            group.add(crown);
+
+            group.rotation.z = 0.15;
+            group.userData = { type: 'strawberry', radius: 0.78, baseOffsetY: 0.76 };
+            return group;
+        }
+
+        // 4.6. Chùm nho tím (Cụm cầu bóng + Cuống gỗ)
+        function createGrapes() {
+            const group = new THREE.Group();
+
+            const grapeMat = new THREE.MeshStandardMaterial({
+                color: 0x581c87,
+                roughness: 0.22,
+                metalness: 0.12
+            });
+            const grapeGeo = new THREE.SphereGeometry(0.24, 20, 16);
+
+            // Xếp tầng từ trên xuống dưới theo hình chóp tự nhiên
+            const layers = [
+                { y: 0.65, count: 7, radius: 0.42 },
+                { y: 0.32, count: 8, radius: 0.45 },
+                { y: 0.0,  count: 7, radius: 0.38 },
+                { y: -0.32, count: 6, radius: 0.30 },
+                { y: -0.62, count: 4, radius: 0.20 },
+                { y: -0.88, count: 1, radius: 0.0 }
+            ];
+
+            layers.forEach((layer, lIdx) => {
+                for (let i = 0; i < layer.count; i++) {
+                    const angle = (i / layer.count) * Math.PI * 2 + lIdx * 0.45;
+                    const berry = new THREE.Mesh(grapeGeo, grapeMat);
+                    const jitter = (Math.random() - 0.5) * 0.06;
+                    berry.position.set(
+                        Math.cos(angle) * layer.radius + jitter,
+                        layer.y + jitter,
+                        Math.sin(angle) * layer.radius + jitter
+                    );
+                    const s = 0.92 + Math.random() * 0.18;
+                    berry.scale.set(s, s * 1.06, s);
+                    berry.castShadow = true;
+                    berry.receiveShadow = true;
+                    group.add(berry);
+                }
+            });
+
+            // Cuống gỗ chính
+            const stemMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 });
+            const mainStemCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0, -0.5, 0),
+                new THREE.Vector3(0, 0.75, 0),
+                new THREE.Vector3(0.18, 1.18, 0.05)
+            ]);
+            const mainStem = new THREE.Mesh(new THREE.TubeGeometry(mainStemCurve, 12, 0.045, 8, false), stemMat);
+            mainStem.castShadow = true;
+            group.add(mainStem);
+
+            // Đặt chùm nho nằm nghiêng đẹp mắt
+            group.rotation.z = -0.38;
+            group.userData = { type: 'grapes', radius: 0.98, baseOffsetY: 0.95 };
+            return group;
+        }
+
+        function createFruitByType(type) {
+            switch (type) {
+                case 'apple': return createApple();
+                case 'orange': return createOrange();
+                case 'watermelon': return createWatermelon();
+                case 'banana': return createBanana();
+                case 'strawberry': return createStrawberry();
+                case 'grapes': return createGrapes();
+                default: return createApple();
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 5. KHỞI TẠO CẢNH 3D, ÁNH SÁNG & MẶT BÀN STUDIO
+         * ============================================================================
+         */
+        function initScene() {
+            const container = document.getElementById('canvas-container');
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0xeef2f6);
+            scene.fog = new THREE.Fog(0xeef2f6, 18, 42);
+
+            camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.copy(targetCamPos);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.outputEncoding = THREE.sRGBEncoding;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.08;
+            container.appendChild(renderer.domElement);
+
+            // OrbitControls
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.06;
+            controls.maxPolarAngle = Math.PI / 2 - 0.04; // Không cho xoay xuống dưới mặt bàn
+            controls.minDistance = 2.8;
+            controls.maxDistance = 22;
+            controls.autoRotate = isAutoRotate;
+            controls.autoRotateSpeed = 1.2;
+            controls.target.copy(targetLookAt);
+
+            // Dừng chuyển động camera tự động nếu người dùng kéo chuột
+            controls.addEventListener('start', () => {
+                isCameraTransitioning = false;
+            });
+
+            // Hệ thống ánh sáng Studio
+            ambientLight = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 0.75);
+            scene.add(ambientLight);
+
+            dirLight = new THREE.DirectionalLight(0xffffff, 1.25);
+            dirLight.position.set(7, 13, 8);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 2048;
+            dirLight.shadow.mapSize.height = 2048;
+            dirLight.shadow.camera.near = 1;
+            dirLight.shadow.camera.far = 35;
+            const d = 10;
+            dirLight.shadow.camera.left = -d;
+            dirLight.shadow.camera.right = d;
+            dirLight.shadow.camera.top = d;
+            dirLight.shadow.camera.bottom = -d;
+            dirLight.shadow.bias = -0.0005;
+            scene.add(dirLight);
+
+            fillLight = new THREE.DirectionalLight(0xe0f2fe, 0.45);
+            fillLight.position.set(-8, 6, -5);
+            scene.add(fillLight);
+
+            rimLight = new THREE.PointLight(0xfef3c7, 0.4, 25);
+            rimLight.position.set(0, 6, -8);
+            scene.add(rimLight);
+
+            // Mặt bàn Studio phản chiếu nhẹ
+            const tableGeo = new THREE.CylinderGeometry(18, 18, 0.5, 64);
+            const tableMat = new THREE.MeshStandardMaterial({
+                color: 0xf8fafc,
+                roughness: 0.25,
+                metalness: 0.08
+            });
+            tableMesh = new THREE.Mesh(tableGeo, tableMat);
+            tableMesh.position.y = -0.25;
+            tableMesh.receiveShadow = true;
+            scene.add(tableMesh);
+
+            // Đĩa trưng bày trái cây sang trọng
+            createDisplayPlate();
+
+            // Khởi tạo chế độ mặc định: Đĩa trái cây tổng hợp
+            arrangeFruits('all');
+
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        function createDisplayPlate() {
+            plateGroup = new THREE.Group();
+            const plateMat = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                roughness: 0.15,
+                metalness: 0.05
+            });
+
+            // Đế đĩa
+            const base = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 4.1, 0.22, 64), plateMat);
+            base.position.y = 0.11;
+            base.receiveShadow = true;
+            base.castShadow = true;
+            plateGroup.add(base);
+
+            // Viền đĩa bo tròn
+            const rim = new THREE.Mesh(new THREE.TorusGeometry(4.55, 0.14, 16, 64), plateMat);
+            rim.rotation.x = Math.PI / 2;
+            rim.position.y = 0.22;
+            rim.receiveShadow = true;
+            rim.castShadow = true;
+            plateGroup.add(rim);
+
+            scene.add(plateGroup);
+        }
+
+        /**
+         * ============================================================================
+         * 6. SẮP XẾP TRÁI CÂY & CHẾ ĐỘ XEM
+         * ============================================================================
+         */
+        function clearFruits() {
+            activeFruits.forEach(item => {
+                scene.remove(item.mesh);
+            });
+            activeFruits = [];
+        }
+
+        function applyWireframeToMesh(root, enabled) {
+            root.traverse(child => {
+                if (child.isMesh && child.material) {
+                    if (Array.isArray(child.material)) {
+                        child.material.forEach(m => m.wireframe = enabled);
+                    } else {
+                        child.material.wireframe = enabled;
+                    }
+                }
+            });
+        }
+
+        function arrangeFruits(mode) {
+            clearFruits();
+            currentMode = mode;
+            const plateOffsetY = (mode === 'all' && !isPhysicsMode) ? 0.22 : 0;
+            plateGroup.visible = (mode === 'all' && !isPhysicsMode);
+
+            if (mode === 'all') {
+                const layout = [
+                    { type: 'watermelon', pos: [-1.15, 0, -1.25], rotY: 0.45 },
+                    { type: 'apple',      pos: [1.55, 0, -0.65],  rotY: 0.2 },
+                    { type: 'orange',     pos: [1.75, 0, 1.35],   rotY: 1.1 },
+                    { type: 'grapes',     pos: [-1.65, 0, 1.3],   rotY: -0.5 },
+                    { type: 'banana',     pos: [0.1, 0, 2.25],    rotY: 0.15 },
+                    { type: 'strawberry', pos: [-0.25, 0, 0.75],  rotY: 0.8 }
+                ];
+
+                layout.forEach(item => {
+                    const mesh = createFruitByType(item.type);
+                    const y = plateOffsetY + mesh.userData.baseOffsetY;
+                    mesh.position.set(item.pos[0], y, item.pos[2]);
+                    mesh.rotation.y += item.rotY;
+                    applyWireframeToMesh(mesh, isWireframe);
+                    scene.add(mesh);
+
+                    activeFruits.push({
+                        mesh,
+                        type: item.type,
+                        radius: mesh.userData.radius,
+                        baseOffsetY: mesh.userData.baseOffsetY,
+                        velocity: new THREE.Vector3(0, 0, 0),
+                        angularVelocity: new THREE.Vector3(0, 0, 0)
+                    });
+                });
+
+                setCameraTarget(new THREE.Vector3(0, 6.2, 10.8), new THREE.Vector3(0, 1.0, 0));
+            } else {
+                // Xem cận cảnh 1 loại trái cây
+                const mesh = createFruitByType(mode);
+                mesh.position.set(0, mesh.userData.baseOffsetY, 0);
+                applyWireframeToMesh(mesh, isWireframe);
+                scene.add(mesh);
+
+                activeFruits.push({
+                    mesh,
+                    type: mode,
+                    radius: mesh.userData.radius,
+                    baseOffsetY: mesh.userData.baseOffsetY,
+                    velocity: new THREE.Vector3(0, 0, 0),
+                    angularVelocity: new THREE.Vector3(0, 0, 0)
+                });
+
+                const dist = mode === 'watermelon' ? 6.2 : 4.4;
+                setCameraTarget(new THREE.Vector3(0, 2.4, dist), new THREE.Vector3(0, mesh.userData.baseOffsetY, 0));
+            }
+
+            updateInfoCard(mode);
+        }
+
+        function setCameraTarget(pos, lookAt) {
+            targetCamPos.copy(pos);
+            targetLookAt.copy(lookAt);
+            isCameraTransitioning = true;
+        }
+
+        /**
+         * ============================================================================
+         * 7. MÔ PHỎNG VẬT LÝ (THẢ RƠI, NẢY & VA CHẠM GIỮA CÁC TRÁI CÂY)
+         * ============================================================================
+         */
+        function startPhysicsDrop() {
+            plateGroup.visible = false;
+            // Đưa tất cả trái cây hiện có lên cao và cho rơi xuống
+            activeFruits.forEach((f, idx) => {
+                f.mesh.position.set(
+                    (Math.random() - 0.5) * 4.5,
+                    5.5 + idx * 1.4,
+                    (Math.random() - 0.5) * 4.5
+                );
+                f.velocity.set((Math.random() - 0.5) * 1.5, 0, (Math.random() - 0.5) * 1.5);
+                f.angularVelocity.set(
+                    (Math.random() - 0.5) * 3,
+                    (Math.random() - 0.5) * 3,
+                    (Math.random() - 0.5) * 3
+                );
+            });
+            setCameraTarget(new THREE.Vector3(0, 6.8, 12.5), new THREE.Vector3(0, 1.2, 0));
+        }
+
+        function dropMoreFruit() {
+            const types = ['apple', 'orange', 'watermelon', 'banana', 'strawberry', 'grapes'];
+            const type = currentMode === 'all' ? types[Math.floor(Math.random() * types.length)] : currentMode;
+            const mesh = createFruitByType(type);
+
+            mesh.position.set(
+                (Math.random() - 0.5) * 4.0,
+                7.5 + Math.random() * 2.0,
+                (Math.random() - 0.5) * 4.0
+            );
+            applyWireframeToMesh(mesh, isWireframe);
+            scene.add(mesh);
+
+            activeFruits.push({
+                mesh,
+                type,
+                radius: mesh.userData.radius,
+                baseOffsetY: mesh.userData.baseOffsetY,
+                velocity: new THREE.Vector3((Math.random() - 0.5) * 2, -1, (Math.random() - 0.5) * 2),
+                angularVelocity: new THREE.Vector3(
+                    (Math.random() - 0.5) * 4,
+                    (Math.random() - 0.5) * 4,
+                    (Math.random() - 0.5) * 4
+                )
+            });
+
+            // Giới hạn tối đa 24 quả để luôn mượt 60fps
+            if (activeFruits.length > 24) {
+                const oldest = activeFruits.shift();
+                scene.remove(oldest.mesh);
+            }
+            showToast(`Đã thả thêm ${FRUIT_INFO[type].title.split(' (')[0]}!`);
+        }
+
+        function updatePhysics(dt) {
+            if (!isPhysicsMode) return;
+
+            const gravity = -18.5;
+            const restitution = 0.45; // Độ nảy
+            const floorFriction = 0.94;
+            const tableRadius = 8.5;
+
+            // 1. Cập nhật vị trí, trọng lực và va chạm mặt bàn
+            for (let i = 0; i < activeFruits.length; i++) {
+                const f = activeFruits[i];
+                f.velocity.y += gravity * dt;
+
+                f.mesh.position.addScaledVector(f.velocity, dt);
+                f.mesh.rotation.x += f.angularVelocity.x * dt;
+                f.mesh.rotation.y += f.angularVelocity.y * dt;
+                f.mesh.rotation.z += f.angularVelocity.z * dt;
+
+                // Va chạm mặt bàn (y = 0)
+                const minY = f.radius * 0.85;
+                if (f.mesh.position.y < minY) {
+                    f.mesh.position.y = minY;
+                    if (Math.abs(f.velocity.y) > 0.6) {
+                        f.velocity.y = -f.velocity.y * restitution;
+                    } else {
+                        f.velocity.y = 0;
+                    }
+                    // Ma sát lăn trên mặt bàn
+                    f.velocity.x *= floorFriction;
+                    f.velocity.z *= floorFriction;
+                    f.angularVelocity.multiplyScalar(0.92);
+                }
+
+                // Giữ trái cây trong phạm vi mặt bàn
+                const distFromCenter = Math.hypot(f.mesh.position.x, f.mesh.position.z);
+                if (distFromCenter > tableRadius) {
+                    const angle = Math.atan2(f.mesh.position.z, f.mesh.position.x);
+                    f.mesh.position.x = Math.cos(angle) * tableRadius;
+                    f.mesh.position.z = Math.sin(angle) * tableRadius;
+                    f.velocity.x *= -0.5;
+                    f.velocity.z *= -0.5;
+                }
+            }
+
+            // 2. Va chạm đàn hồi giữa các trái cây
+            for (let i = 0; i < activeFruits.length; i++) {
+                for (let j = i + 1; j < activeFruits.length; j++) {
+                    const a = activeFruits[i];
+                    const b = activeFruits[j];
+
+                    const diff = new THREE.Vector3().subVectors(b.mesh.position, a.mesh.position);
+                    const dist = diff.length();
+                    const minDist = (a.radius + b.radius) * 0.88;
+
+                    if (dist < minDist && dist > 0.0001) {
+                        const normal = diff.normalize();
+                        const overlap = minDist - dist;
+
+                        // Tách 2 quả ra khỏi nhau
+                        a.mesh.position.addScaledVector(normal, -overlap * 0.5);
+                        b.mesh.position.addScaledVector(normal, overlap * 0.5);
+
+                        // Tính vận tốc tương đối dọc theo pháp tuyến
+                        const relVel = new THREE.Vector3().subVectors(b.velocity, a.velocity);
+                        const velAlongNormal = relVel.dot(normal);
+
+                        if (velAlongNormal < 0) {
+                            const impulse = -(1 + 0.4) * velAlongNormal * 0.5;
+                            a.velocity.addScaledVector(normal, -impulse);
+                            b.velocity.addScaledVector(normal, impulse);
+
+                            // Thêm chút xoay nhẹ khi va chạm
+                            a.angularVelocity.x += (Math.random() - 0.5) * 1.2;
+                            b.angularVelocity.z += (Math.random() - 0.5) * 1.2;
+                        }
+                    }
+                }
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 8. CÀI ĐẶT ÁNH SÁNG STUDIO (SÁNG / HOÀNG HÔN / ĐÊM DỊU)
+         * ============================================================================
+         */
+        function setLightingPreset(preset) {
+            currentLightPreset = preset;
+            const body = document.body;
+
+            if (preset === 'studio') {
+                body.classList.remove('dark-theme');
+                scene.background = new THREE.Color(0xeef2f6);
+                scene.fog.color.setHex(0xeef2f6);
+                tableMesh.material.color.setHex(0xf8fafc);
+                ambientLight.color.setHex(0xffffff);
+                ambientLight.groundColor.setHex(0xcbd5e1);
+                ambientLight.intensity = 0.75;
+                dirLight.color.setHex(0xffffff);
+                dirLight.intensity = 1.25;
+                dirLight.position.set(7, 13, 8);
+                fillLight.color.setHex(0xe0f2fe);
+                fillLight.intensity = 0.45;
+                rimLight.color.setHex(0xfef3c7);
+                rimLight.intensity = 0.4;
+            } else if (preset === 'sunset') {
+                body.classList.remove('dark-theme');
+                scene.background = new THREE.Color(0xfde6d2);
+                scene.fog.color.setHex(0xfde6d2);
+                tableMesh.material.color.setHex(0xfff7ed);
+                ambientLight.color.setHex(0xfdba74);
+                ambientLight.groundColor.setHex(0x9a3412);
+                ambientLight.intensity = 0.65;
+                dirLight.color.setHex(0xffedd5);
+                dirLight.intensity = 1.45;
+                dirLight.position.set(12, 6, 5);
+                fillLight.color.setHex(0xfb7185);
+                fillLight.intensity = 0.4;
+                rimLight.color.setHex(0xf59e0b);
+                rimLight.intensity = 0.7;
+            } else if (preset === 'night') {
+                body.classList.add('dark-theme');
+                scene.background = new THREE.Color(0x0f172a);
+                scene.fog.color.setHex(0x0f172a);
+                tableMesh.material.color.setHex(0x1e293b);
+                ambientLight.color.setHex(0x94a3b8);
+                ambientLight.groundColor.setHex(0x020617);
+                ambientLight.intensity = 0.45;
+                dirLight.color.setHex(0xc7d2fe);
+                dirLight.intensity = 1.05;
+                dirLight.position.set(-6, 12, 8);
+                fillLight.color.setHex(0x38bdf8);
+                fillLight.intensity = 0.45;
+                rimLight.color.setHex(0xa855f7);
+                rimLight.intensity = 0.85;
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 9. GIAO DIỆN NGƯỜI DÙNG & SỰ KIỆN
+         * ============================================================================
+         */
+        function updateInfoCard(mode) {
+            const info = FRUIT_INFO[mode] || FRUIT_INFO.all;
+            document.getElementById('info-emoji').textContent = info.emoji;
+            document.getElementById('info-title').textContent = info.title;
+            document.getElementById('info-subtitle').textContent = info.subtitle;
+            document.getElementById('info-desc').textContent = info.desc;
+        }
+
+        let toastTimer = null;
+        function showToast(message) {
+            const toast = document.getElementById('toast-msg');
+            toast.textContent = message;
+            toast.style.opacity = '1';
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.style.opacity = '0';
+            }, 2200);
+        }
+
+        function setupUIEvents() {
+            // Thu gọn / mở rộng bảng điều khiển
+            const toggleBtn = document.getElementById('toggle-panel-btn');
+            const panelContent = document.getElementById('panel-content');
+            const chevron = document.getElementById('chevron-icon');
+            toggleBtn.addEventListener('click', () => {
+                panelContent.classList.toggle('collapsed');
+                chevron.style.transform = panelContent.classList.contains('collapsed') ? 'rotate(-90deg)' : 'rotate(0deg)';
+            });
+
+            // Chọn trái cây
+            document.querySelectorAll('.fruit-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    document.querySelectorAll('.fruit-btn').forEach(b => b.classList.remove('active'));
+                    btn.classList.add('active');
+
+                    // Tắt vật lý khi chuyển đổi đối tượng để xem gọn gàng
+                    if (isPhysicsMode) {
+                        isPhysicsMode = false;
+                        document.getElementById('btn-physics-toggle').classList.remove('active');
+                        document.getElementById('physics-actions').classList.add('hidden');
+                    }
+
+                    const type = btn.getAttribute('data-fruit');
+                    arrangeFruits(type);
+                });
+            });
+
+            // Bật/tắt chế độ thả rơi vật lý
+            const btnPhysics = document.getElementById('btn-physics-toggle');
+            const physicsActions = document.getElementById('physics-actions');
+            btnPhysics.addEventListener('click', () => {
+                isPhysicsMode = !isPhysicsMode;
+                btnPhysics.classList.toggle('active', isPhysicsMode);
+                physicsActions.classList.toggle('hidden', !isPhysicsMode);
+
+                if (isPhysicsMode) {
+                    startPhysicsDrop();
+                    showToast('Đã bật mô phỏng trọng lực & va chạm!');
+                } else {
+                    arrangeFruits(currentMode);
+                    showToast('Đã sắp xếp lại trái cây');
+                }
+            });
+
+            // Thả thêm trái cây
+            document.getElementById('btn-drop-more').addEventListener('click', () => {
+                if (isPhysicsMode) dropMoreFruit();
+            });
+
+            // Sắp xếp lại
+            document.getElementById('btn-reset-arrange').addEventListener('click', () => {
+                isPhysicsMode = false;
+                btnPhysics.classList.remove('active');
+                physicsActions.classList.add('hidden');
+                arrangeFruits(currentMode);
+                showToast('Đã sắp xếp lại vị trí ban đầu');
+            });
+
+            // Ánh sáng Studio
+            document.querySelectorAll('.light-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    document.querySelectorAll('.light-btn').forEach(b => b.classList.remove('active'));
+                    btn.classList.add('active');
+                    setLightingPreset(btn.getAttribute('data-light'));
+                });
+            });
+
+            // Tự động xoay
+            const btnAutoRotate = document.getElementById('btn-autorotate');
+            btnAutoRotate.addEventListener('click', () => {
+                isAutoRotate = !isAutoRotate;
+                controls.autoRotate = isAutoRotate;
+                btnAutoRotate.classList.toggle('active', isAutoRotate);
+            });
+
+            // Khung lưới (Wireframe)
+            const btnWireframe = document.getElementById('btn-wireframe');
+            btnWireframe.addEventListener('click', () => {
+                isWireframe = !isWireframe;
+                btnWireframe.classList.toggle('active', isWireframe);
+                activeFruits.forEach(f => applyWireframeToMesh(f.mesh, isWireframe));
+                showToast(isWireframe ? 'Đã bật chế độ khung lưới 3D' : 'Đã tắt chế độ khung lưới');
+            });
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        /**
+         * ============================================================================
+         * 10. VÒNG LẶP RENDER CHÍNH (60 FPS)
+         * ============================================================================
+         */
+        let lastTime = performance.now();
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const now = performance.now();
+            const dt = Math.min((now - lastTime) / 1000, 0.05);
+            lastTime = now;
+
+            // Chuyển góc nhìn camera mượt mà khi đổi chế độ
+            if (isCameraTransitioning) {
+                camera.position.lerp(targetCamPos, 0.07);
+                controls.target.lerp(targetLookAt, 0.07);
+                if (camera.position.distanceTo(targetCamPos) < 0.05) {
+                    isCameraTransitioning = false;
+                }
+            }
+
+            // Cập nhật vật lý nếu đang bật
+            updatePhysics(dt);
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        // Khởi chạy sau khi trang tải xong hoàn toàn
+        window.onload = function () {
+            try {
+                initScene();
+                setupUIEvents();
+                animate();
+            } catch (err) {
+                console.error('Lỗi khởi tạo 3D:', err);
+            }
+        };
+    </script>
+</body>
+</html>
